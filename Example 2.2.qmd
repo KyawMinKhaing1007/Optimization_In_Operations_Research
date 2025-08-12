@@ -1,0 +1,160 @@
+---
+title: "Example 2.2: MarketQuest, Inc. - LP Problem"
+format: html
+author: "19 Kyaw Min Khaing"
+date: "`r Sys.Date()`"
+editor: visual
+---
+
+MarketQuest, Inc. specializes in evaluating consumer’s reaction to new products and services. A company, introducing new type of washing powder, asked the MarketQuest, Inc. to prepare a campaign with door-to-door personal interviews about households’ opinion. Households both with children and without children should be interviewed; both daytime and evening interviews should be conducted. There is a plan to conduct 1000 interviews with the following restrictions: a) At least 300 households with children should be interviewed. b) At least 400 households without children should be interviewed. c) The total number of evening interviews should be greater than or equal to the number of daytime interviews. d) At least 35% of the interviews for households with children should be conducted during evening. e) At least 65% of the interviews for households without children should be conducted during evening. The cost varies with the type of interview. Interview for household with children is more complex and longer; evening interviewers are paid more than daytime interviewers. The estimation of the cost is as follows:
+
+|                             | Daytime interview | Evening interview |
+|-----------------------------|:-----------------:|:-----------------:|
+| Households with children    |      50 CZK       |      60 CZK       |
+| Households without children |      40 CZK       |      50 CZK       |
+
+## Linear Programming Formulation
+
+### Decision Variables
+
+Let:
+
+$$
+\begin{aligned}
+x_{cd} & : \text{Daytime interviews with children} \\
+x_{ce} & : \text{Evening interviews with children} \\
+x_{nd} & : \text{Daytime interviews with no children} \\
+x_{ne} & : \text{Evening interviews with no children}
+\end{aligned}
+$$
+
+### Objective Function (Minimize total cost)
+
+$$
+\min Z = 50x_{cd} + 60x_{ce} + 40x_{nd} + 50x_{ne}
+$$
+
+### Constraints
+
+1.  **Total interviews**
+
+$$
+x_{cd} + x_{ce} + x_{nd} + x_{ne} = 1000
+$$
+
+2.  **At least 300 households with children**
+
+$$
+x_{cd} + x_{ce} \ge 300
+$$
+
+3.  **At least 400 households without children**
+
+$$
+x_{nd} + x_{ne} \ge 400
+$$
+
+4.  **Evening interviews ≥ Daytime interviews**
+
+$$
+x_{ce} + x_{ne} \ge x_{cd} + x_{nd}
+$$
+
+5.  **At least 35% of children interviews in evening**
+
+$$
+x_{ce} \ge 0.35(x_{cd} + x_{ce})
+$$
+
+6.  **At least 65% of no-children interviews in evening**
+
+$$
+x_{ne} \ge 0.65(x_{nd} + x_{ne})
+$$
+
+7.  **Non-negativity**
+
+$$
+x_{cd}, x_{ce}, x_{nd}, x_{ne} \ge 0
+$$
+
+Necessary package
+
+```{r}
+#| echo: true
+#| message: false
+if(!require("pacman")) install.packages("pacman")
+p_load(tidyverse,flextable,lpSolve)
+```
+
+## 1. Solve LP
+
+```{r}
+# Objective coefficients (cost)
+objective <- c(50, 60, 40, 50) # x_cd, x_ce, x_nd, x_ne
+
+# Constraints
+const.mat <- matrix(c(
+  # Total interviews
+  1, 1, 1, 1,
+  # With children >= 300
+  1, 1, 0, 0,
+  # Without children >= 400
+  0, 0, 1, 1,
+  # Evening >= Daytime
+ -1, 1, -1, 1,
+  # Evening children >= 35% of children
+ -0.35, 0.65, 0, 0,
+  # Evening no-children >= 65% of no-children
+  0, 0, -0.65, 0.35
+), nrow = 6, byrow = TRUE)
+
+const.dir <- c("=", ">=", ">=", ">=", ">=", ">=")
+const.rhs <- c(1000, 300, 400, 0, 0, 0)
+
+# Solve LP
+solution <- lp(direction = "min",
+               objective.in = objective,
+               const.mat = const.mat,
+               const.dir = const.dir,
+               const.rhs = const.rhs)
+
+solution$solution
+solution$objval
+
+```
+
+## Organizing the solution for visualization
+
+```{r}
+result <- tibble(
+  Type = c("Children-Day", "Children-Evening", "NoChildren-Day", "NoChildren-Evening"),
+  Interviews = solution$solution,
+  CostPerUnit = objective
+) %>%
+  mutate(TotalCost = Interviews * CostPerUnit)
+
+flextable(result) %>%
+  set_header_labels(Type = "Interview Type", Interviews = "Number of Interviews", CostPerUnit = "Cost per Interview (CZK)", TotalCost = "Total Cost (CZK)") %>%
+  set_table_properties(width = 0.75, layout = "autofit") %>%
+  theme_vanilla() %>%
+  set_caption("Optimal Interview Schedule and Costs")
+
+```
+
+## Visualization with ggplot2
+
+```{r}
+ggplot(result, aes(x = Type, y = Interviews, fill = Type)) +
+  geom_bar(stat = "identity") +
+  geom_text(aes(label = Interviews), vjust = -0.5, size = 5) +
+  labs(
+    title = "Optimal Interview Schedule (Min Cost)",
+    subtitle = paste("Total Cost =", solution$objval, "CZK"),
+    y = "Number of Interviews",
+    x = "Interview Type"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "none")
+
+```

@@ -1,0 +1,163 @@
+---
+title: "Example 2.1 Pinocchio Wooden Toys - LP Optimization & Graphical Solution"
+format: html
+author: "19 Kyaw Min Khaing"
+date: "`r Sys.Date()`"
+editor: visual
+---
+
+Pinocchio, Inc. manufactures 2 types of wooden toys: trucks and trains. The price of\
+a piece of truck is 550 CZK, of a piece of train 700 CZK. The wood cost for the truck is 50 CZK, whereas for the train 70 CZK. The truck requires 1 hour of carpentry labor and 1 hour of finishing labor (assembling and painting). The train requires 2 hours of carpentry labor and 1 hour of finishing labor. Worth of carpentry labor is 30 CZK per hour, worth of finishing labor is 20 CZK per hour. Each month, Pinocchio has 5000 available hours of carpentry labor and 3000 hours of finishing labor. Demand for trains is unlimited, but at most 2000 trucks are, at an average, bought each month. The Pinocchio’s management wants to maximize monthly profit (total revenue - total cost).
+
+## Profit per unit
+
+$$
+\begin{aligned}
+\pi_{\text{truck}}
+&= 550 - 50 - 30(1) - 20(1) = 450\ \text{CZK},\\[6pt]
+\pi_{\text{train}}
+&= 700 - 70 - 30(2) - 20(1) = 550\ \text{CZK}.
+\end{aligned}
+$$
+
+## Objective function
+
+$$
+\text{Maximize}\quad
+Z \;=\; 450x_{1} \;+\; 550x_{2},
+$$
+
+where (x\_{1}) = number of **trucks** and (x\_{2}) = number of **trains**.
+
+## Constraints
+
+$$
+\begin{aligned}
+\text{(Carpentry labor)}\quad & 1x_{1} + 2x_{2} \le 5000,\\[6pt]
+\text{(Finishing labor)}\quad & 1x_{1} + 1x_{2} \le 3000,\\[6pt]
+\text{(Truck demand limit)}\quad & x_{1} \le 2000,\\[6pt]
+\text{(Nonnegativity)}\quad & x_{1} \ge 0,\quad x_{2} \ge 0.
+\end{aligned}
+$$
+
+## Variable definitions (for clarity)
+
+-   (x\_{1}): monthly units of **trucks** produced.\
+-   (x\_{2}): monthly units of **trains** produced.
+
+Necessary package
+
+```{r}
+#| echo: true
+#| message: false
+if(!require("pacman")) install.packages("pacman")
+p_load(tidyverse,flextable,lpSolve)
+```
+
+##  1. Solve LP 
+```{r}
+# ===== 1. Solve LP =====
+objective <- c(450, 550)  # profit per truck & train
+
+constraints <- matrix(c(1, 2,   # Carpentry
+                        1, 1,   # Finishing
+                        1, 0),  # Demand limit
+                      nrow = 3, byrow = TRUE)
+
+rhs <- c(5000, 3000, 2000)
+dir <- c("<=", "<=", "<=")
+
+solution <- lp(direction = "max",
+               objective.in = objective,
+               const.mat = constraints,
+               const.dir = dir,
+               const.rhs = rhs)
+```
+
+```{r}
+opt_point <- tibble(
+  x1 = solution$solution[1],
+  x2 = solution$solution[2],
+  Profit = solution$objval
+)
+flextable(opt_point) %>%
+  set_header_labels(x1 = "Trucks (x1)", x2 = "Trains (x2)", Profit = "Profit (CZK)") %>%
+  set_caption("Optimal Solution")
+```
+
+#  2. Constraint functions 
+```{r}
+carpentry <- function(x1) (5000 - x1) / 2
+finishing <- function(x1) (3000 - x1)
+truck_limit <- 2000
+
+x_vals <- seq(0, 5000, length.out = 500)
+
+df <- tibble(
+  x1 = x_vals,
+  carpentry_line = pmax(0, carpentry(x1)),
+  finishing_line = pmax(0, finishing(x1))
+) %>%
+  mutate(feasible_y = pmin(carpentry_line,
+                           finishing_line,
+                           ifelse(x1 <= truck_limit, Inf, NA),
+                           na.rm = TRUE))
+flextable(df) %>%
+  set_header_labels(x1 = "Trucks (x1)", carpentry_line = "Carpentry Labor", finishing_line = "Finishing Labor") %>%
+  set_caption("Constraint Functions")
+```
+#  3. Iso-profit lines 
+```{r}
+profit_levels <- c(500000, 1000000, 1450000)
+iso_lines <- lapply(profit_levels, function(P) {
+  tibble(
+    Profit = P,
+    x1 = x_vals,
+    x2 = pmax(0, (P - 450 * x_vals) / 550)
+  )
+}) %>% bind_rows()
+```
+#  4. Plot 
+```{r}
+
+# ===== 4. Plot =====
+ggplot() +
+  # Feasible Area
+  geom_ribbon(data = df,
+              aes(x = x1, ymin = 0, ymax = feasible_y),
+              fill = "lightgreen", alpha = 0.5) +
+  
+  # Constraint lines
+  geom_line(data = df, aes(x = x1, y = carpentry_line),
+            color = "blue", size = 1) +
+  geom_line(data = df, aes(x = x1, y = finishing_line),
+            color = "red", size = 1) +
+  geom_vline(xintercept = truck_limit, color = "purple",
+             linetype = "dashed", size = 1) +
+  
+  # Iso-profit lines
+  geom_line(data = iso_lines,
+            aes(x = x1, y = x2, group = Profit, color = as.factor(Profit)),
+            linetype = "dotted", size = 1) +
+  
+  # Optimal Point
+  geom_point(data = opt_point, aes(x = x1, y = x2),
+             color = "darkgreen", size = 4) +
+  geom_text(data = opt_point,
+            aes(x = x1, y = x2,
+                label = paste0("Optimal (", x1, ", ", x2, ")\nProfit = ", Profit)),
+            vjust = -1, size = 4.5) +
+  
+  labs(title = "Graphical LP Solution - Pinocchio Wooden Toys",
+       x = "Trucks (x1)",
+       y = "Trains (x2)",
+       color = "Iso-Profit (CZK)",
+       caption = paste(
+         "Blue = Carpentry Labor Constraint |",
+         "Red = Finishing Labor Constraint |",
+         "Purple dashed = Truck Demand Limit"
+       )) +
+  coord_cartesian(xlim = c(0, 5000), ylim = c(0, 4000)) +
+  theme_minimal()
+```
+
